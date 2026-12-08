@@ -107,7 +107,13 @@ input[type=text],input[type=date]{width:100%;font:inherit;font-size:17px;padding
 .chip.conf .c{color:var(--red)}
 .bo{flex-basis:100%;border:1px dashed var(--pend);background:var(--pend-bg);color:var(--pend);border-radius:8px;padding:6px 9px;font-size:13px;font-weight:600}
 .bo .c{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.dec{display:grid;gap:10px;margin-top:6px}
+.btn.green{background:var(--appr);color:#fff}
+.btn.amber{background:var(--hold);color:#fff}
+.btn.deny{background:var(--deny);color:#fff}
+textarea{width:100%;font:inherit;font-size:15px;padding:10px 12px;border:2px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink);min-height:70px}
 .none{color:var(--muted);font-size:13px;padding-top:4px}
+.bar[hidden]{display:none}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--navy);display:flex;justify-content:center;padding:0 0 env(safe-area-inset-bottom,0px);border-top:3px solid var(--red);z-index:5}
 .bar button{flex:1;max-width:215px;background:transparent;border:0;color:#C9D6EA;font:inherit;font-weight:700;font-size:14px;padding:12px 8px 11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.1}
 .bar button small{font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;opacity:.8}
@@ -172,7 +178,7 @@ const spDay = v => v ? iso(new Date(v)) : "";
 const toSp = s => s + "T12:00:00Z";
 
 let draft = {name:"",clinic:"",role:"",first:"",last:""};
-let screen = 'home', lastCheck = "";
+let screen = 'home', lastCheck = "", decideId = null, decidedMsg = "";
 const view = document.getElementById('view');
 const who = document.getElementById('who');
 
@@ -208,16 +214,17 @@ function fromItem(it){
   const f = it.fields || {};
   return { id:String(it.id), submitted: spDay(it.createdDateTime), email:(it.createdBy&&it.createdBy.user&&it.createdBy.user.email||"").toLowerCase(),
     name: f.Title||"", clinic: f.Clinic||"", role: f.Role||"", first: spDay(f.FirstDayOut), last: spDay(f.LastDayOut),
-    status: f.Status||"Pending", note: f.ApproverNote||"" };
+    status: f.Status||"Pending", note: f.ApproverNote||"", check: f.CoverageCheck||"" };
 }
 async function loadAll(){
-  let url = `/sites/${siteId}/lists/${listId}/items?$expand=fields($select=Title,Clinic,Role,FirstDayOut,LastDayOut,Status,ApproverNote)&$top=500`;
+  let url = `/sites/${siteId}/lists/${listId}/items?$expand=fields($select=Title,Clinic,Role,FirstDayOut,LastDayOut,Status,ApproverNote,CoverageCheck)&$top=500`;
   const out = [];
   while(url){ const j = await graph(url); (j.value||[]).forEach(it=>out.push(fromItem(it))); url = j["@odata.nextLink"] ? j["@odata.nextLink"].replace(GRAPH,"") : null; }
   requests = out.filter(r=>r.first && r.last);
 }
 async function boot(){
   try{
+    const qp=new URLSearchParams(location.search).get('req'); if(qp){ try{sessionStorage.setItem('rhReq',qp)}catch(_){} }
     await msal.initialize();
     const res = await msal.handleRedirectPromise();
     account = (res && res.account) || msal.getAllAccounts()[0] || null;
@@ -234,6 +241,8 @@ async function boot(){
     listId = lists.value[0].id;
     await loadAll();
     if(!draft.name) draft.name = account.name || "";
+    let want=null; try{ want=sessionStorage.getItem('rhReq'); sessionStorage.removeItem('rhReq'); }catch(_){}
+    if(want && IS_APPROVER && requests.some(r=>r.id===want)){ decideId=want; screen='decide'; history.replaceState(null,'',location.pathname); }
     render();
   }catch(e){
     if(String(e.message).startsWith("Signing")) return;
@@ -347,6 +356,32 @@ function render(){
         <div class="hint"><b>Coverage check:</b> ${esc(lastCheck)}</div>
         <div class="stack" style="margin-top:14px"><button class="btn" onclick="go('cal')">View the schedule</button><button class="btn secondary" onclick="reset()">Submit another request</button></div>
       </div>`,
+    decide: ()=>{
+      const r = requests.find(x=>x.id===decideId);
+      if(!r) return `<div class="screen"><p class="sub">That request could not be found.</p><div class="stack"><button class="btn" onclick="go('cal')">Open the schedule</button></div></div>`;
+      const others = othersOut(r.clinic, r.first, r.last, r.id);
+      const live = computeCheck(r, r.id);
+      return `<div class="screen">
+        <p class="eyebrow">Time off request</p>
+        <h2>${esc(r.name)}</h2>
+        <dl class="review">
+          <dt>Clinic</dt><dd>${esc(r.clinic)}</dd>
+          <dt>Role</dt><dd>${esc(r.role)}</dd>
+          <dt>Out</dt><dd>${fmtLong(parse(r.first))}${r.last!==r.first?' to '+fmtLong(parse(r.last)):''}</dd>
+          <dt>Status</dt><dd><span class="badge ${r.status.replace(/ /g,'-')}">${esc(r.status)}</span></dd>
+        </dl>
+        <div class="pre"><p class="eyebrow" style="margin-bottom:6px">Coverage check</p><ul><li class="${live==='Clear'?'good':'warn'}"><b>${esc(live)}</b></li>${others.length?`<li>Also out: ${others.map(esc).join(', ')}</li>`:''}</ul></div>
+        <textarea id="dNote" placeholder="Note to ${esc(r.name.split(' ')[0]||'them')} (optional)">${esc(r.note)}</textarea>
+        ${decidedMsg?`<div class="hint">${esc(decidedMsg)}</div>`:''}
+        <div class="err" id="err"></div>
+        <div class="dec">
+          <button class="btn green" onclick="decide('Approved')">Approve</button>
+          <button class="btn amber" onclick="decide('On hold')">Hold</button>
+          <button class="btn deny" onclick="decide('Denied')">Deny</button>
+          <button class="btn secondary" onclick="go('cal')">See the schedule</button>
+        </div>
+      </div>`;
+    },
     cal: ()=>calendar()
   };
   view.innerHTML = S[screen]();
@@ -427,6 +462,14 @@ window.submit = async ()=>{
   }catch(e){ btn.textContent='Submit request'; btn.classList.remove('busy'); document.getElementById('err').textContent=e.message||String(e); }
 };
 window.reset = ()=>{ draft={name:account&&account.name||"",clinic:"",role:"",first:"",last:""}; go('q1'); };
+window.decide = async (v)=>{
+  if(!IS_APPROVER) return;
+  const note = (document.getElementById('dNote')||{}).value || "";
+  try{
+    await graph(`/sites/${siteId}/lists/${listId}/items/${decideId}/fields`, { method:"PATCH", body: JSON.stringify({ Status: v, ApproverNote: note }) });
+    await loadAll(); decidedMsg = "Saved: " + v + ". They'll get a Slack message and an email."; render();
+  }catch(e){ document.getElementById('err').textContent = e.message||String(e); }
+};
 window.setStatus = async (id,v)=>{
   if(!IS_APPROVER) return;
   try{ await graph(`/sites/${siteId}/lists/${listId}/items/${id}/fields`, { method:"PATCH", body: JSON.stringify({ Status: v }) }); await loadAll(); render(); }
