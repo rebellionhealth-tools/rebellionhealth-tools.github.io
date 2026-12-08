@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RH Time Off</title>
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-512.png">
+<meta name="apple-mobile-web-app-title" content="RH Time Off">
+<meta name="theme-color" content="#1B2949">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
 <script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
 <style>
@@ -135,7 +139,7 @@ const CONFIG = {
   clientId: "8c46f9af-2431-40fd-b2ce-a7e37e9bb98c",
   site: "rebellionhealth.sharepoint.com:/sites/RHOperations",
   list: "Time Off Requests",
-  approvers: ["eli@rebellionhealth.care"],   // who can change a status
+  approvers: ["laura@rebellionhealth.care", "eli@rebellionhealth.care"],   // who can change a status
   noticeDays: 30,
   // Normal headcount and minimum in house, per clinic (same numbers as the Google sheet)
   headcount: { "Knoxville":{n:3,min:2}, "Chattanooga Vance Road":{n:10,min:2}, "Hixson":{n:10,min:2}, "Cleveland":{n:5,min:2}, "Telehealth":{n:0,min:0} },
