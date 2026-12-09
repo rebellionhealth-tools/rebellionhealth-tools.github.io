@@ -467,7 +467,7 @@ window.decide = async (v)=>{
   const note = (document.getElementById('dNote')||{}).value || "";
   try{
     await graph(`/sites/${siteId}/lists/${listId}/items/${decideId}/fields`, { method:"PATCH", body: JSON.stringify({ Status: v, ApproverNote: note }) });
-    await loadAll(); decidedMsg = "Saved: " + v + ". They'll get a Slack message and an email."; render();
+    await loadAll(); decidedMsg = "Saved: " + v + ". They'll get an email."; render();
   }catch(e){ document.getElementById('err').textContent = e.message||String(e); }
 };
 window.setStatus = async (id,v)=>{
